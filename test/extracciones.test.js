@@ -317,4 +317,54 @@ describe("PBI-10: diario de extracciones y ratios (lógica)", () => {
       (err) => err.code === "NO_ENCONTRADO"
     );
   });
+  
+  // 11. Al eliminar una extracción, el café vuelve a la bolsa (issue #19)
+  it("eliminarExtraccion: devuelve a la bolsa los gramos que descontó", () => {
+    crearUsuarioActivo("ana@ejemplo.com");
+    const bolsa = crearBolsa("ana@ejemplo.com", 250);
+
+    // Error al teclear: 180 g en vez de 18 g
+    const { extraccion } = logica.registrarExtraccion("ana@ejemplo.com", {
+      bolsaId: bolsa.id,
+      metodo: "V60",
+      cafeGramos: 180,
+      aguaGramos: 300,
+    });
+    assert.equal(logica.obtenerBolsa("ana@ejemplo.com", bolsa.id).gramosRestantes, 70);
+
+    logica.eliminarExtraccion("ana@ejemplo.com", extraccion.id);
+    assert.equal(logica.obtenerBolsa("ana@ejemplo.com", bolsa.id).gramosRestantes, 250);
+  });
+
+  it("eliminarExtraccion: una bolsa agotada vuelve a estar activa", () => {
+    crearUsuarioActivo("ana@ejemplo.com");
+    const bolsa = crearBolsa("ana@ejemplo.com", 20);
+
+    const { extraccion } = logica.registrarExtraccion("ana@ejemplo.com", {
+      bolsaId: bolsa.id,
+      metodo: "Espresso",
+      cafeGramos: 20,
+      aguaGramos: 40,
+    });
+    assert.equal(logica.obtenerBolsa("ana@ejemplo.com", bolsa.id).estado, "agotada");
+
+    logica.eliminarExtraccion("ana@ejemplo.com", extraccion.id);
+    const despues = logica.obtenerBolsa("ana@ejemplo.com", bolsa.id);
+    assert.equal(despues.gramosRestantes, 20);
+    assert.equal(despues.estado, "activa");
+  });
+
+  it("eliminarExtraccion: si la bolsa ya se borró, la extracción se elimina igual", () => {
+    crearUsuarioActivo("ana@ejemplo.com");
+    const bolsa = crearBolsa("ana@ejemplo.com", 250);
+    const { extraccion } = logica.registrarExtraccion("ana@ejemplo.com", {
+      bolsaId: bolsa.id,
+      metodo: "V60",
+      cafeGramos: 15,
+      aguaGramos: 250,
+    });
+    logica.eliminarBolsa("ana@ejemplo.com", bolsa.id);
+
+    assert.equal(logica.eliminarExtraccion("ana@ejemplo.com", extraccion.id), true);
+  });
 });

@@ -558,6 +558,19 @@ class Logica {
     if (!opts.esAdmin && extraccion.usuarioEmail !== normalizado) {
       throw fallo("PROHIBIDO", "no tiene permiso sobre esta extracción");
     }
+    // Devolver a la bolsa el café que se descontó al registrarla (issue #19).
+    // Sin pasar de los gramos iniciales; si la bolsa ya no existe, no hay nada que devolver.
+    const bolsa = this.datos.buscarBolsa(extraccion.bolsaId);
+    if (bolsa) {
+      bolsa.gramosRestantes = Math.min(
+        bolsa.gramosIniciales,
+        Number((bolsa.gramosRestantes + extraccion.cafeGramos).toFixed(2))
+      );
+      if (bolsa.gramosRestantes > 0) {
+        bolsa.estado = "activa";
+      }
+      this.datos.guardarBolsa(bolsa);
+    }
     this.datos.eliminarExtraccion(extraccionId);
     return true;
   }
