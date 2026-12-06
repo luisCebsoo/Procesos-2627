@@ -2,7 +2,7 @@
  * Tests de la capa API (PBI-2 + PBI-4): los endpoints delegan en logica
  * y traducen err.code a HTTP. Transporte, no reglas.
  * Desde PBI-4: GET/DELETE de /api/users exigen Bearer (401 sin token).
- * POST /api/users (alta clásica sin credencial) sigue público.
+ * Desde PBI-6: POST /api/users (alta sin credencial) también es solo admin (#22).
  */
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -48,15 +48,15 @@ describe("PBI-2: endpoints /api/users", () => {
   it("POST crea (201) y GET con token lista (200) solo con email/rol/estado", async () => {
     const { server, logica, base } = await arrancar();
     try {
-      const creado = await llamar(base, "POST", "/api/users", { email: "ana@ejemplo.com", nombre: "Ana" });
+      const token = await entrar(base, logica, "admin@ejemplo.com");
+      const creado = await llamar(base, "POST", "/api/users", { email: "ana@ejemplo.com", nombre: "Ana" }, token);
       assert.equal(creado.estado, 201);
       assert.equal(creado.cuerpo.estado, "pendiente");
-      const token = await entrar(base, logica, "admin@ejemplo.com");
       const lista = await llamar(base, "GET", "/api/users", undefined, token);
       assert.equal(lista.estado, 200);
       assert.deepEqual(lista.cuerpo, [
-        { email: "ana@ejemplo.com", rol: "usuario", estado: "pendiente" },
         { email: "admin@ejemplo.com", rol: "admin", estado: "activo" },
+        { email: "ana@ejemplo.com", rol: "usuario", estado: "pendiente" },
       ]);
     } finally {
       server.close();
@@ -64,12 +64,13 @@ describe("PBI-2: endpoints /api/users", () => {
   });
 
   it("POST duplicado -> 409 y POST invalido -> 400", async () => {
-    const { server, base } = await arrancar();
+    const { server, logica, base } = await arrancar();
     try {
-      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" })).estado, 201);
-      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" })).estado, 409);
-      assert.equal((await llamar(base, "POST", "/api/users", { email: "mal" })).estado, 400);
-      assert.equal((await llamar(base, "POST", "/api/users", {})).estado, 400);
+      const token = await entrar(base, logica, "admin@ejemplo.com");
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token)).estado, 201);
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token)).estado, 409);
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "mal" }, token)).estado, 400);
+      assert.equal((await llamar(base, "POST", "/api/users", {}, token)).estado, 400);
     } finally {
       server.close();
     }
@@ -78,8 +79,8 @@ describe("PBI-2: endpoints /api/users", () => {
   it("GET /:email/active con token refleja pendiente->false y 404 si no existe", async () => {
     const { server, logica, base } = await arrancar();
     try {
-      await llamar(base, "POST", "/api/users", { email: "a@b.com" });
       const token = await entrar(base, logica, "admin@ejemplo.com");
+      await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token);
       const r = await llamar(base, "GET", "/api/users/a@b.com/active", undefined, token);
       assert.equal(r.estado, 200);
       assert.deepEqual(r.cuerpo, { email: "a@b.com", active: false });
@@ -92,8 +93,8 @@ describe("PBI-2: endpoints /api/users", () => {
   it("DELETE con token borra (200) e inexistente da 404", async () => {
     const { server, logica, base } = await arrancar();
     try {
-      await llamar(base, "POST", "/api/users", { email: "a@b.com" });
       const token = await entrar(base, logica, "admin@ejemplo.com");
+      await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token);
       const borrado = await llamar(base, "DELETE", "/api/users/a@b.com", undefined, token);
       assert.equal(borrado.estado, 200);
       assert.deepEqual(borrado.cuerpo, { email: "a@b.com", eliminado: true });
@@ -109,10 +110,10 @@ describe("PBI-2: endpoints /api/users", () => {
   it("tras borrar, el alta del mismo email se rechaza (403, no vuelve a entrar)", async () => {
     const { server, logica, base } = await arrancar();
     try {
-      await llamar(base, "POST", "/api/users", { email: "a@b.com" });
       const token = await entrar(base, logica, "admin@ejemplo.com");
+      await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token);
       await llamar(base, "DELETE", "/api/users/a@b.com", undefined, token);
-      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" })).estado, 403);
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" }, token)).estado, 403);
     } finally {
       server.close();
     }
@@ -121,11 +122,27 @@ describe("PBI-2: endpoints /api/users", () => {
   it("PBI-4: sin token o con token falso las rutas protegidas devuelven 401", async () => {
     const { server, base } = await arrancar();
     try {
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "a@b.com" })).estado, 401);
       assert.equal((await llamar(base, "GET", "/api/users")).estado, 401);
       assert.equal((await llamar(base, "GET", "/api/users/a@b.com/active")).estado, 401);
       assert.equal((await llamar(base, "DELETE", "/api/users/a@b.com")).estado, 401);
       assert.equal((await llamar(base, "GET", "/api/users", undefined, "token-falso")).estado, 401);
       assert.equal((await llamar(base, "GET", "/api/auth/me")).estado, 401);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("#22: sin sesión no se puede ocupar un email ajeno y su dueño puede registrarse", async () => {
+    const { server, base } = await arrancar();
+    try {
+      const ocupar = await llamar(base, "POST", "/api/users", { email: "maria@example.com" });
+      assert.equal(ocupar.estado, 401);
+      const registro = await llamar(base, "POST", "/api/auth/registro", {
+        email: "maria@example.com",
+        password: "secreta123",
+      });
+      assert.equal(registro.estado, 201);
     } finally {
       server.close();
     }

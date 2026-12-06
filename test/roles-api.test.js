@@ -60,6 +60,21 @@ describe("PBI-6: control de rol en endpoints", () => {
     }
   });
 
+  it("POST /users: admin 201; usuario 403 y no crea la cuenta; sin token 401", async () => {
+    const { server, logica, base } = await arrancar();
+    try {
+      const tAdmin = await entrar(base, logica, "jefa@ejemplo.com", true);
+      const tUser = await entrar(base, logica, "ana@ejemplo.com");
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "eva@ejemplo.com" }, tUser)).estado, 403);
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "eva@ejemplo.com" })).estado, 401);
+      const lista = await llamar(base, "GET", "/api/users", undefined, tAdmin);
+      assert.equal(lista.cuerpo.some((u) => u.email === "eva@ejemplo.com"), false);
+      assert.equal((await llamar(base, "POST", "/api/users", { email: "eva@ejemplo.com" }, tAdmin)).estado, 201);
+    } finally {
+      server.close();
+    }
+  });
+
   it("GET /:email/active: admin 200; usuario 403 aunque pregunte por sí mismo", async () => {
     const { server, logica, base } = await arrancar();
     try {
