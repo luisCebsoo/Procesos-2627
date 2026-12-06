@@ -43,7 +43,7 @@ npm start
 ```
 
 ## Roles y administración (PBI-6)
-Solo el `admin` puede listar (`GET /api/users`) y consultar activo (`GET /:email/active`): con sesión pero sin rol → `403`; sin sesión → `401`. Borrado: admin borra a cualquiera; usuario solo su propia cuenta (`403` en otro caso). Todo validado **en el servidor** (lógica + middleware `requerirAdmin` con lectura fresca del rol; el cliente solo muestra/oculta).
+Solo el `admin` puede dar de alta (`POST /api/users`), listar (`GET /api/users`) y consultar activo (`GET /:email/active`): con sesión pero sin rol → `403`; sin sesión → `401`. Borrado: admin borra a cualquiera; usuario solo su propia cuenta (`403` en otro caso). Todo validado **en el servidor** (lógica + middleware `requerirAdmin` con lectura fresca del rol; el cliente solo muestra/oculta).
 ```sh
 # Primer admin: al arrancar, si hay ADMIN_EMAIL se crea activo
 # (o se asciende si ya existe, conservando su contraseña).
@@ -69,12 +69,12 @@ Reglas: contraseña mínimo 8 con hash **bcrypt** (`bcryptjs`, coste `BCRYPT_COS
 | `GET` | `/api/auth/me` (protegida) | `200` perfil · `401` sin token/token muerto |
 | `POST` | `/api/auth/logout` (protegida) | `200` `{ ok: true }` · `401` sin token |
 
-Flujo: el login entrega token `randomUUID`→email (memoria servidor + `localStorage` cliente, reenviado como `Bearer`). Tras F5, el cliente revalida con `GET /me`; si el token murió (logout), el servidor da 401 y el cliente limpia la sesión. El middleware `requerirAuth` protege `GET /api/users`, `GET /:email/active`, `DELETE /:email`, `/me` y `/logout`: sin `Bearer` válido, 401. (`POST /api/users` y `/api/auth/*` públicas siguen abiertas; el reparto admin/usuario llega en PBI-6.)
+Flujo: el login entrega token `randomUUID`→email (memoria servidor + `localStorage` cliente, reenviado como `Bearer`). Tras F5, el cliente revalida con `GET /me`; si el token murió (logout), el servidor da 401 y el cliente limpia la sesión. El middleware `requerirAuth` protege `POST /api/users`, `GET /api/users`, `GET /:email/active`, `DELETE /:email`, `/me` y `/logout`: sin `Bearer` válido, 401. (`/api/auth/*` públicas siguen abiertas; desde PBI-6, `POST /api/users` exige además rol admin.)
 
 ## API de usuarios (PBI-2)
 | Método | Ruta | Respuestas |
 |---|---|---|
-| `POST` | `/api/users` `{ email, nombre? }` | `201` creado (pendiente) · `400` email inválido · `409` duplicado · `403` cuenta eliminada |
+| `POST` | `/api/users` `{ email, nombre? }` (solo admin) | `201` creado (pendiente) · `400` email inválido · `409` duplicado · `403` cuenta eliminada o sin rol admin · `401` sin sesión |
 | `GET` | `/api/users` | `200` lista de `{ email, rol, estado }` |
 | `GET` | `/api/users/:email/active` | `200` `{ email, active }` · `404` no existe |
 | `DELETE` | `/api/users/:email` | `200` `{ email, eliminado: true }` · `404` no existe |

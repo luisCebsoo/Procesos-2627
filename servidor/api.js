@@ -103,8 +103,9 @@ function createApp(logica, opts = {}) {
     res.json(logica.getStatus());
   });
 
-  // Alta: POST /api/users { email, nombre? } -> 201 | 400 | 403 | 409
-  app.post("/api/users", (req, res) => {
+  // Alta solo-admin (PBI-2 + PBI-6): POST /api/users { email, nombre? } -> 201 | 400 | 401 | 403 | 409
+  // El registro público va por /api/auth/registro; abierta, esta ruta dejaba ocupar emails ajenos (#22).
+  app.post("/api/users", requerirAuth, requerirAdmin, (req, res) => {
     try {
       const creado = logica.alta(req.body && req.body.email, { nombre: req.body && req.body.nombre });
       log("info", "alta usuario", { email: creado.email });
