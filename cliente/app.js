@@ -674,6 +674,7 @@
               mostrarMsg("ext-msg", "Extracción eliminada con éxito.");
               pintarExtracciones();
               pintarConsumoSemanal();
+              pintarBolsas();
             } catch (err) {
               mostrarMsg("ext-msg", "ERROR: " + err.message, true);
             }
